@@ -16,21 +16,32 @@ fun render(c: Canvas, p: Plan, s: Float, ox: Float, oy: Float) {
     c.translate(ox, oy)
     c.scale(s, s)
     p.walls.forEach { w ->
+        val t = p.th(w).toFloat()
         c.save()
         c.translate(w.x1.toFloat(), w.y1.toFloat())
-        if (!w.hor) c.rotate(90f)
+        c.rotate(Math.toDegrees(kotlin.math.atan2(w.uy, w.ux)).toFloat())
         val len = w.len.toFloat()
-        c.drawLine(-7f, 0f, len + 7f, 0f, pen(Color.BLACK, 14f))
+        if (w.straight) c.drawLine(-p.cap(w, w.x1, w.y1), 0f, len + p.cap(w, w.x2, w.y2), 0f, pen(Color.BLACK, t))
+        else {
+            c.drawLine(0f, 0f, len, 0f, pen(Color.BLACK, t))
+            val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+            c.drawCircle(0f, 0f, t / 2, dot)
+            c.drawCircle(len, 0f, t / 2, dot)
+        }
         w.opens.filter { it.w <= w.len }.forEach {
             val a = it.at.coerceIn(0, w.len - it.w).toFloat()
             val b = a + it.w
-            c.drawLine(a, 0f, b, 0f, pen(Color.WHITE, 16f))
+            c.drawLine(a, 0f, b, 0f, pen(Color.WHITE, t + 2f))
             if (it.door) {
+                val mid = (a + b) / 2
+                c.save()
+                c.scale(if (it.hinge) -1f else 1f, if (it.side) -1f else 1f, mid, 0f)
                 c.drawLine(a, 0f, a, it.w.toFloat(), pen(Color.rgb(150, 80, 30), 5f))
                 c.drawArc(a - it.w, -it.w.toFloat(), b, it.w.toFloat(), 0f, 90f, false, pen(Color.GRAY, 2f))
-            } else listOf(-6f, 0f, 6f).forEach { y -> c.drawLine(a, y, b, y, pen(Color.rgb(20, 110, 200), 3f)) }
+                c.restore()
+            } else listOf(-t * 0.43f, 0f, t * 0.43f).forEach { y -> c.drawLine(a, y, b, y, pen(Color.rgb(20, 110, 200), 3f)) }
         }
-        c.drawText("%.2f m".format(len / 100), len / 2, -16f, text)
+        c.drawText("%.2f m".format(len / 100), len / 2, -(t / 2 + 9f), text)
         c.restore()
     }
     p.rooms().forEach { r ->
@@ -41,14 +52,17 @@ fun render(c: Canvas, p: Plan, s: Float, ox: Float, oy: Float) {
     c.restore()
 }
 
+// Planyň töweregindäki boşluk: iň uly gapy hem sygmaly
+fun Plan.margin() = maxOf(100, (walls.flatMap { it.opens }.filter { it.door }.maxOfOrNull { it.w } ?: 0) + 20).toFloat()
+
 // PNG -> Suratlar, PDF -> Download, soň paýlaşmak
 fun export(ctx: Context, p: Plan, name: String, pdf: Boolean) {
     if (p.walls.isEmpty()) return
-    val m = 100f
+    val m = p.margin()
     val left = p.walls.minOf { it.x1 } - m
-    val top = p.walls.minOf { it.y1 } - m
+    val top = p.walls.minOf { minOf(it.y1, it.y2) } - m
     val wide = p.walls.maxOf { it.x2 } + m - left
-    val high = p.walls.maxOf { it.y2 } + m - top
+    val high = p.walls.maxOf { maxOf(it.y1, it.y2) } + m - top
     val type = if (pdf) "application/pdf" else "image/png"
     val base = if (pdf) MediaStore.Downloads.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     val values = ContentValues().apply {
